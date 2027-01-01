@@ -1,5 +1,7 @@
 # Architecture
 
+> Compatibility: tested only on Xiaomi HyperOS 4 (Android 16). Super Island / Live Updates, the Quick Settings tile and band notification mirroring are platform-specific and need adaptation elsewhere.
+
 ```
  Android app (Language Channel / package com.dsharnessmobile.voicekey)
    Volume keys ──▶ KeyFilterService (accessibility) ──▶ VoiceKeyService

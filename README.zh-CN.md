@@ -9,6 +9,8 @@
 
 > 插件依赖 DeepSeek Harness 的 Host API 和客户端插槽；DSH 升级时可能需要小改。
 
+> **适配说明：** 本方案仅在 **小米澎湃OS 4**（Android 16）上开发并实测。超级岛（Live Updates）、控制中心快捷按键、以及经小米运动健康镜像到手环震动的「会话完成通知」等功能依赖澎湃OS 4 的特性；其他机型、系统或版本需要另行适配。
+
 ## 目录
 - `android/` — Android App 源码（纯 Java，无 Gradle）：主界面、前台服务、无障碍按键过滤、控制中心快捷按键、资源、构建脚本在 `tools/`。
 - `dsh-plugins/` — 四个 DSH 插件：`dsh-voice-target`（38472，投递语音）、`dsh-voice-reply`（38473，回传回答）、`dsh-voice-tts2`（38476，DeepSeek TTS 代理）、`dsh-work-status2`（38478，工作会话数）。

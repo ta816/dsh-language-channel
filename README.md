@@ -10,6 +10,8 @@ An Android companion app plus a set of [DeepSeek Harness](https://deepseek.com) 
 
 > The plugins depend on DeepSeek Harness host APIs (`@deepseek-ai/*` packages) and client plugin slots. A DSH upgrade may require small adaptations.
 
+> **Compatibility:** Developed and tested only on **Xiaomi HyperOS 4 (澎湃OS 4)** (Android 16). The Super Island / Live Updates integration, the Quick Settings tile and the “session finished” notification mirrored to a band via Mi Fitness rely on HyperOS 4 behaviour. Other devices, ROMs or OS versions require their own adaptation.
+
 ## Repository layout
 
 - `android/` — the Android app (plain Java, no Gradle): `MainActivity`, `VoiceKeyService`, `KeyFilterService` (accessibility key filter), `ChannelTileService` (Quick Settings tile), resources, and build helpers in `tools/` (`pack.py`, `Sign.java`, `Verify.java`).
