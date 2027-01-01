@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 简约高级感图标：深色圆角底 + 白色麦克风 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <!-- 深色圆角方底 -->
+  <path android:pathData="M26,0 L82,0 A26,26 0 0 1 108,26 L108,82 A26,26 0 0 1 82,108 L26,108 A26,26 0 0 1 0,82 L0,26 A26,26 0 0 1 26,0 Z">
+    <aapt:attr xmlns:aapt="http://schemas.android.com/aapt" name="android:fillColor">
+      <gradient
+          android:startColor="#202B3A"
+          android:endColor="#0E131B"
+          android:angle="315" />
+    </aapt:attr>
+  </path>
+  <!-- 麦克风胶囊 -->
+  <path android:pathData="M54,25 A13,13 0 0 0 41,38 L41,52 A13,13 0 0 0 67,52 L67,38 A13,13 0 0 0 54,25 Z"
+      android:fillColor="#E9F1FA" />
+  <!-- 弧形托 -->
+  <path android:pathData="M34,53 A20,20 0 0 0 74,53"
+      android:strokeColor="#E9F1FA"
+      android:strokeWidth="5"
+      android:strokeLineCap="round"
+      android:fillColor="#00000000" />
+  <!-- 支杆与底座 -->
+  <path android:pathData="M54,73 L54,87 M44,88 L64,88"
+      android:strokeColor="#E9F1FA"
+      android:strokeWidth="5"
+      android:strokeLineCap="round"
+      android:fillColor="#00000000" />
+</vector>

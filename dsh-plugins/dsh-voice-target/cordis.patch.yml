@@ -1,0 +1,7 @@
+- insert:
+    - id: voice-target
+      name: '@local/dsh-voice-target'
+      config:
+        httpPort: 38472
+        token: language-channel-local-token
+        mode: queue

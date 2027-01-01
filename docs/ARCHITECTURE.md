@@ -1,0 +1,64 @@
+# Architecture
+
+```
+ Android app (Language Channel / package com.dsharnessmobile.voicekey)
+   Volume keys ──▶ KeyFilterService (accessibility) ──▶ VoiceKeyService
+                                                        │  sherpa-onnx ASR (offline)
+                                                        │
+                                                        ├─ POST 127.0.0.1:38472/voice ──▶ DSH plugin dsh-voice-target
+                                                        │                                    └─ sessionController.prompt()
+                                                        │                                          └─ current DSH session
+                                                        │
+                                                        ├─ GET 127.0.0.1:38473/reply ──▶ dsh-voice-reply
+                                                        │                                    (assistant/message + turn/end of voice turns)
+                                                        │◀── answer text (live + final)
+                                                        │
+                                                        ├─ POST 127.0.0.1:38476/tts?voice=… ──▶ dsh-voice-tts2 ──▶ DeepSeek TTS API
+                                                        │◀── WAV (one per sentence, prefetched)
+                                                        │
+                                                        └─ GET 127.0.0.1:38478/work ──▶ dsh-work-status2
+                                                             (running session count + last completion)
+```
+
+## Components
+
+### Android app (`android/`)
+
+- **MainActivity** — single scrolling settings page: master switch, runtime status, voice/length/speed, vibration strength, completion-notification switch, theme (`system`/`light`/`dark`), test buttons (listen, test vibration, test notification), accessibility entry.
+- **VoiceKeyService** — foreground service (`microphone` type):
+  - accessibility key events from `KeyFilterService`: double click starts/stops dictation; a single click stops playback; single click while idle starts the double-click timer;
+  - offline recognition (SenseVoice int8 for final segments, streaming Zipformer for live captions);
+  - uploads the final text to `dsh-voice-target`;
+  - polls `dsh-voice-reply` every second; shows the answer in the ongoing notification (Super Island via `android.requestPromotedOngoing`, `setShortCriticalText`), keeps a *waiting* state with the DSH whale-tail icon until the answer arrives;
+  - speech: splits the answer into sentences, prefetches WAVs from `dsh-voice-tts2` in a background thread and plays them in order with `MediaPlayer` (playback speed from `tts_speed`, pitch fixed); falls back to `TextToSpeech` (sherpa/xiaomi/default engines) when the cloud call fails;
+  - low-priority work-status layer: when no voice layer is active, shows `工作中 N` (running sessions) or flashes `已完成` for 3.5 s; hidden when no session is running; short vibration + normal notification on completion (band apps such as Mi Fitness mirror it);
+  - answer layer stays for 10 s after reading has completely finished, then yields to the work-status layer; a replay lifts it again;
+  - local diagnostic HTTP endpoint on `127.0.0.1:38475` (`/status?token=…`).
+- **KeyFilterService** — accessibility service that receives raw volume-key events without consuming them.
+- **ChannelTileService** — Quick Settings tile that toggles the master switch.
+
+### DSH plugins (`dsh-plugins/`)
+
+| plugin | port | role |
+|---|---|---|
+| `dsh-voice-target` | 38472 | `/state` (armed + viewed session), `/arm`, `/session`, `/voice`; delivers dictated text to the viewed session; client plugin: sidebar toggle (`sidebar.footer.action`) + invisible session reporter (`conversation.composer.dock`) |
+| `dsh-voice-reply` | 38473 | listens to `session/event`; marks turns whose `user/message.source.rpcId` starts with `voice-`; publishes `assistant/message` text (final=false) and `turn/end` (final=true) |
+| `dsh-voice-tts2` | 38476 | DeepSeek TTS proxy; fixes streamed WAV headers, splits >1800-character inputs, supports `voice=stella|tide` |
+| `dsh-work-status2` | 38478 | counts `running === true` sessions from `sessionController.list()` (subagent sessions excluded); reports the last completion timestamp |
+
+All local endpoints require the shared token (default `language-channel-local-token`; change it in every place if you expose the device).
+
+## Data flow of one voice turn
+
+1. Volume key double-click → recording starts.
+2. ASR segments are accumulated; the notification shows live text on the Super Island.
+3. Volume key single click (or 12 s timeout) → final text posted to `dsh-voice-target` → prompt sent to the viewed session.
+4. Notification switches to “thinking” (whale-tail icon, `思考中`) while waiting.
+5. Assistant text arrives on the reply poll → shown on the island (paginated every ~100 characters when longer than one page), sentence-by-sentence TTS is fetched and played.
+6. After playback ends + 10 s, the answer layer yields to the work-status layer; when the session stops being `running`, the work layer flashes `已完成` and triggers the vibration/notification.
+
+## Configuration surfaces
+
+- Android SharedPreferences `voicekey` (see README table).
+- Plugin config in each `cordis.patch.yml`: `httpPort`, `token`; `dsh-voice-target` also `inboxDir` (defaults to `~/.dsh/voice/inbox`), `mode` (`queue`), optional `sessionId`.
+- `dsh-voice-tts2` reads `DEEPSEEK_API_KEY` from the environment or `~/.dsh/.credentials.yaml`, sends `POST /v1/tools/tts {text, voice_id, format:"wav"}` and bills per character.

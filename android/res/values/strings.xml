@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="keyfilter_desc">用于监听音量键（双击开始/结束语音输入），不读取屏幕内容。</string>
+</resources>

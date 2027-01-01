@@ -1,0 +1,29 @@
+# Language Channel（语言渠道）
+
+给 DeepSeek Harness（DSH）加一套语音交互闭环的 Android 伴侣 App + DSH 插件：
+
+- 按音量键说话（本地离线语音识别，sherpa-onnx）；文本投递到 DSH 当前打开的会话；
+- 回答显示在小米超级岛（Android 16 Live Updates），也可以朗读（可选：DeepSeek 官方 TTS API，按字符计费）；
+- 长回答分页、可停止朗读、熄屏单击音量键停读；
+- 低优先级「工作状态」胶囊显示正在工作的会话数，完成时闪「已完成」并可短震/通过通知让手环震动。
+
+> 插件依赖 DeepSeek Harness 的 Host API 和客户端插槽；DSH 升级时可能需要小改。
+
+## 目录
+- `android/` — Android App 源码（纯 Java，无 Gradle）：主界面、前台服务、无障碍按键过滤、控制中心快捷按键、资源、构建脚本在 `tools/`。
+- `dsh-plugins/` — 四个 DSH 插件：`dsh-voice-target`（38472，投递语音）、`dsh-voice-reply`（38473，回传回答）、`dsh-voice-tts2`（38476，DeepSeek TTS 代理）、`dsh-work-status2`（38478，工作会话数）。
+- `docs/ARCHITECTURE.md` — 架构与数据流。
+
+## 模型（不随仓库分发）
+在 `android/assets/` 下放入：
+- `sensevoice/` ← `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17`（model.int8.onnx、tokens.txt）
+- `streaming/` ← `sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20`（encoder-epoch-99-avg-1.int8.onnx、decoder-epoch-99-avg-1.onnx、joiner-epoch-99-avg-1.int8.onnx、tokens.txt）
+
+下载：<https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models>。各模型遵循各自的许可证，MIT 只覆盖本仓库代码。
+
+## 配置与隐私
+- App 配置存在 SharedPreferences `voicekey`（见 README.md 表格）；插件 token/端口分别在各 `cordis.patch.yml` 与 `VoiceKeyService.java`，默认 token 为 `language-channel-local-token`，部署时建议修改。
+- 默认全部离线：语音识别、通知、朗读逻辑都在本机；DeepSeek TTS 开启时只把回答文字发给 DeepSeek 官方 API。无遥测。
+
+## 许可证
+MIT © 2027 ta816。

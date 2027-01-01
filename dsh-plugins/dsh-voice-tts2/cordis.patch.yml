@@ -1,0 +1,7 @@
+- insert:
+    - id: voice-tts2
+      name: '@local/dsh-voice-tts2'
+      config:
+        httpPort: 38476
+        token: language-channel-local-token
+        voiceId: stella

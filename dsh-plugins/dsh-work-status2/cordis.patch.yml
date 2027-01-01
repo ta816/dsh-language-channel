@@ -1,0 +1,6 @@
+- insert:
+    - id: work-status2
+      name: '@local/dsh-work-status2'
+      config:
+        httpPort: 38478
+        token: language-channel-local-token

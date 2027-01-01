@@ -1,0 +1,15 @@
+# Android build outputs
+android/build/
+*.apk
+*.apk.bak
+# Signing material — never commit
+*.p12
+*.jks
+*.keystore
+# Speech models (not included; see README)
+*.onnx
+android/assets/
+# Logs / local state / dependencies
+*.log
+.DS_Store
+node_modules/

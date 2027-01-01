@@ -1,0 +1,7 @@
+- insert:
+    - id: voice-reply
+      name: '@local/dsh-voice-reply'
+      config:
+        httpPort: 38473
+        token: language-channel-local-token
+        voicePrefix: voice-

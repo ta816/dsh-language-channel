@@ -1,0 +1,89 @@
+# Language Channel
+
+An Android companion app plus a set of [DeepSeek Harness](https://deepseek.com) (DSH) plugins that add a voice-first loop to DSH:
+
+- press the volume keys to dictate (offline speech recognition with sherpa-onnx);
+- the dictated text is delivered to the DSH session currently open in the Web UI;
+- the answer appears on the Xiaomi HyperOS **Super Island** (Live Updates) and is read aloud — optionally through DeepSeek's official TTS API;
+- long answers are paginated on the island, reading can be stopped from the island or with a single volume-key press;
+- a low-priority *work status* layer shows how many sessions are running, flashes “done”, and can vibrate the phone / trigger a band notification on completion.
+
+> The plugins depend on DeepSeek Harness host APIs (`@deepseek-ai/*` packages) and client plugin slots. A DSH upgrade may require small adaptations.
+
+## Repository layout
+
+- `android/` — the Android app (plain Java, no Gradle): `MainActivity`, `VoiceKeyService`, `KeyFilterService` (accessibility key filter), `ChannelTileService` (Quick Settings tile), resources, and build helpers in `tools/` (`pack.py`, `Sign.java`, `Verify.java`).
+- `dsh-plugins/`
+  - `dsh-voice-target` — HTTP 38472: `/state`, `/arm`, `/question`? no — `/voice` (POST text) and `/session`; delivers dictated text through `sessionController.prompt`. Client plugin adds the sidebar toggle and reports the viewed session.
+  - `dsh-voice-reply` — HTTP 38473: `GET /reply?token=…&after=…`; forwards answers of voice-originated turns (`requestId` starts with `voice-`).
+  - `dsh-voice-tts2` — HTTP 38476: `POST/GET /tts?token=…&voice=stella|tide`; proxies DeepSeek's official TTS endpoint (`POST https://api.deepseek.com/v1/tools/tts`, voices `stella`/`tide`) and returns WAV.
+  - `dsh-work-status2` — HTTP 38478: `GET /work?token=…`; number of running top-level sessions and the latest completion time.
+- `docs/` — architecture, configuration and privacy notes.
+
+## Requirements
+
+- Android 12+ phone (minSdk 28; HyperOS 3 / Android 16 recommended for Super Island / Live Updates).
+- DeepSeek Harness with a profile where local bundles can be installed.
+- Offline ASR models — **not included**, see below.
+- Optional: a DeepSeek API key for spoken answers through DeepSeek TTS. Without it, answers still show on the island and fall back to the system TTS engine.
+
+## Speech models (not included)
+
+Create `android/assets/` and unpack these **sherpa-onnx** model releases into it:
+
+- `android/assets/sensevoice/` ← `sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` (`model.int8.onnx`, `tokens.txt`)
+- `android/assets/streaming/` ← `sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20` (`encoder-epoch-99-avg-1.int8.onnx`, `decoder-epoch-99-avg-1.onnx`, `joiner-epoch-99-avg-1.int8.onnx`, `tokens.txt`)
+
+Download links:
+- <https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2>
+- <https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20.tar.bz2>
+
+**Each model has its own license**; the MIT license of this repository covers only the code here.
+
+To build you additionally need: the arm64-v8a `libsherpa-onnx-jni.so` and `libonnxruntime.so`, the sherpa-onnx Java classes jar, the Kotlin stdlib jar, Android SDK `android.jar`, `r8.jar` (d8) and `apksig.jar`. These are fetched from their own projects and are not committed either.
+
+## Build (no Gradle)
+
+The original build used aapt2 + javac + d8 + apksig on-device. Outline:
+
+1. `aapt2 compile --dir res -o build/res-compiled`
+2. `javac` the four Java files against `android.jar`, the sherpa-onnx classes jar and the Kotlin stdlib jar
+3. `d8` the classes together with the jars into `classes.dex`
+4. `aapt2 link` the manifest + compiled resources into a base APK
+5. `python3 tools/pack.py base.apk classes.dex unsigned.apk <lib dir> assets` (asset/lib alignment; see pack.py)
+6. sign with your own keystore using `tools/Sign` (see `tools/Sign.java`), verify with `tools/Verify`
+
+No keystore is included; create your own.
+
+## Plugin setup (DeepSeek Harness)
+
+1. Install the four folders under `dsh-plugins/` as local bundles in your DSH profile (the original setup linked them into the profile as `link:` packages and added them to `dsh.profile.bundles`).
+2. Keep the token and ports consistent: `android/VoiceKeyService.java` (`TOKEN`, ports 38472 / 38473 / 38476 / 38478) must match each plugin's `cordis.patch.yml` / `index.js`.
+3. Provide the DeepSeek API key through `DEEPSEEK_API_KEY` or `~/.dsh/.credentials.yaml` (only needed for DeepSeek TTS).
+4. Install the APK, enable the accessibility service “Language Channel”, grant microphone and notification permissions, turn on the app's master switch, then turn on the sidebar “音量键” toggle in the DSH Web UI.
+
+## Android app configuration
+
+SharedPreferences file `voicekey`:
+
+| key | meaning |
+|---|---|
+| `enabled` | master switch |
+| `tts_voice` | `stella` (female) or `tide` (male) |
+| `tts_speed` | 0.7–1.5 (0.1 steps, default 1.1) |
+| `tts_max_chars` | 200 / 400 / 600 answer length limit for reading |
+| `tts_bill_date` / `tts_bill_chars` | per-day character meter for the DeepSeek TTS cost estimate |
+| `vib_strength` | 0–100 vibration amplitude |
+| `work_done_notify` | post the “session finished” notification (used by band apps such as Mi Fitness) |
+| `ui_theme` | `system` / `light` / `dark` |
+
+## Privacy
+
+- Speech recognition (sherpa-onnx SenseVoice + streaming zipformer) and all notification/reading logic run on-device.
+- Dictated text goes only to the local DSH plugin on `127.0.0.1`.
+- When spoken answers are enabled, the answer text is sent to DeepSeek's TTS API (paid by character). Without a key the app falls back to the system TTS engine.
+- No analytics or telemetry.
+
+## License
+
+MIT © 2027 ta816 — see [LICENSE](LICENSE). Third-party components (sherpa-onnx, Kotlin, AndroidX, speech models, DeepSeek TTS API) keep their own licenses/terms.
