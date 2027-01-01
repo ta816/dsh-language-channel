@@ -13,9 +13,8 @@ export const name = 'dsh-voice-tts2';
 
 export function apply(ctx, config = {}) {
   const httpPort = Number.isFinite(config.httpPort) ? config.httpPort : 38476;
-  const token = typeof config.token === 'string' && config.token !== ''
-    ? config.token
-    : 'language-channel-local-token';
+  const token = resolveChannelToken(config);
+  if (httpPort > 0 && token === '') console.error('dsh-voice-tts2: no channel token configured; HTTP API disabled');
   const apiBase = typeof config.apiBase === 'string' && config.apiBase !== ''
     ? config.apiBase
     : 'https://api.deepseek.com';
@@ -151,7 +150,7 @@ export function apply(ctx, config = {}) {
     return out;
   }
 
-  if (httpPort > 0) {
+  if (httpPort > 0 && token !== '') {
     const server = http.createServer((req, res) => {
       const cors = {
         'Access-Control-Allow-Origin': '*',
@@ -219,4 +218,19 @@ export function apply(ctx, config = {}) {
     ctx.effect(() => () => { try { server.close(); } catch { /* 已关 */ } }, 'dsh-voice-tts: http');
     log('info', 'voice tts hub ready voice=' + voiceId);
   }
+}
+
+// The channel token is a local secret shared with the VoiceKey app. It must not
+// be committed: read it from config, env, or ~/.dsh/voice/channel-token (mode 600).
+function resolveChannelToken(config) {
+  const configured = typeof config?.token === 'string' ? config.token.trim() : '';
+  if (configured !== '' && configured !== 'CHANGE_ME_LANGUAGE_CHANNEL_TOKEN') return configured;
+  const fromEnv = typeof process.env.LANGUAGE_CHANNEL_TOKEN === 'string'
+    ? process.env.LANGUAGE_CHANNEL_TOKEN.trim() : '';
+  if (fromEnv !== '') return fromEnv;
+  try {
+    const value = fs.readFileSync(path.join(os.homedir(), '.dsh', 'voice', 'channel-token'), 'utf8').trim();
+    if (value !== '') return value;
+  } catch { /* no local token file */ }
+  return '';
 }

@@ -13,3 +13,6 @@ android/assets/
 *.log
 .DS_Store
 node_modules/
+
+# Local channel token — never commit
+**/channel-token

@@ -14,9 +14,8 @@ export const name = 'dsh-voice-reply';
 
 export function apply(ctx, config = {}) {
   const httpPort = Number.isFinite(config.httpPort) ? config.httpPort : 38473;
-  const token = typeof config.token === 'string' && config.token !== ''
-    ? config.token
-    : 'language-channel-local-token';
+  const token = resolveChannelToken(config);
+  if (httpPort > 0 && token === '') console.error('dsh-voice-reply: no channel token configured; HTTP API disabled');
   const voicePrefix = typeof config.voicePrefix === 'string' && config.voicePrefix !== ''
     ? config.voicePrefix
     : 'voice-';
@@ -106,7 +105,7 @@ export function apply(ctx, config = {}) {
   ctx.on('session/event', onSessionEvent, { global: true });
   log('info', 'voice reply hub ready epoch=' + epoch);
 
-  if (httpPort > 0) {
+  if (httpPort > 0 && token !== '') {
     const server = http.createServer((req, res) => {
       const cors = {
         'Access-Control-Allow-Origin': '*',
@@ -146,4 +145,19 @@ export function apply(ctx, config = {}) {
     server.listen(httpPort, '127.0.0.1', () => log('info', 'http listening on 127.0.0.1:' + httpPort));
     ctx.effect(() => () => { try { server.close(); } catch { /* 已关 */ } }, 'dsh-voice-reply: http');
   }
+}
+
+// The channel token is a local secret shared with the VoiceKey app. It must not
+// be committed: read it from config, env, or ~/.dsh/voice/channel-token (mode 600).
+function resolveChannelToken(config) {
+  const configured = typeof config?.token === 'string' ? config.token.trim() : '';
+  if (configured !== '' && configured !== 'CHANGE_ME_LANGUAGE_CHANNEL_TOKEN') return configured;
+  const fromEnv = typeof process.env.LANGUAGE_CHANNEL_TOKEN === 'string'
+    ? process.env.LANGUAGE_CHANNEL_TOKEN.trim() : '';
+  if (fromEnv !== '') return fromEnv;
+  try {
+    const value = fs.readFileSync(path.join(os.homedir(), '.dsh', 'voice', 'channel-token'), 'utf8').trim();
+    if (value !== '') return value;
+  } catch { /* no local token file */ }
+  return '';
 }

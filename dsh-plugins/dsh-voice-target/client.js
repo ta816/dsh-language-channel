@@ -5,8 +5,6 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const HUB = 'http://127.0.0.1:38472';
-    const TOKEN = 'language-channel-local-token';
 
     function VoiceKeyToggle(props) {
       const wide = !!props.wide;
@@ -15,7 +13,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         let cancelled = false;
         const load = () => {
-          fetch(HUB + '/state?token=' + TOKEN)
+          fetch('/api/voice-target/state')
             .then((r) => r.json())
             .then((j) => { if (!cancelled && j && typeof j.armed === 'boolean') setArmed(j.armed); })
             .catch(() => {});
@@ -27,7 +25,7 @@ window.__ModuleLoader__.load({
       const toggle = () => {
         if (busy) return;
         setBusy(true);
-        fetch(HUB + '/arm?value=' + (armed ? '0' : '1') + '&token=' + TOKEN, { method: 'POST' })
+        fetch('/api/voice-target/arm?value=' + (armed ? '0' : '1'), { method: 'POST' })
           .then((r) => r.json())
           .then((j) => { if (j && typeof j.armed === 'boolean') setArmed(j.armed); })
           .catch(() => {})
@@ -56,7 +54,7 @@ window.__ModuleLoader__.load({
       const sid = props && props.sessionId;
       React.useEffect(() => {
         if (!sid) return;
-        fetch(HUB + '/session?token=' + TOKEN + '&id=' + encodeURIComponent(String(sid)), { method: 'POST' })
+        fetch('/api/voice-target/session?id=' + encodeURIComponent(String(sid)), { method: 'POST' })
           .catch(() => {});
       }, [sid]);
       return null;

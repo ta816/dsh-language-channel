@@ -48,7 +48,7 @@
 | `dsh-voice-tts2` | 38476 | DeepSeek TTS proxy; fixes streamed WAV headers, splits >1800-character inputs, supports `voice=stella|tide` |
 | `dsh-work-status2` | 38478 | counts `running === true` sessions from `sessionController.list()` (subagent sessions excluded); reports the last completion timestamp |
 
-All local endpoints require the shared token (default `language-channel-local-token`; change it in every place if you expose the device).
+All local endpoints require the shared token, read at runtime from `~/.dsh/voice/channel-token` or `LANGUAGE_CHANNEL_TOKEN` (never committed; a non-empty `token` in the plugin config still wins). The sidebar UI does not use the token: it calls authenticated same-origin `/api/voice-target/*` routes.
 
 ## Data flow of one voice turn
 
@@ -62,5 +62,5 @@ All local endpoints require the shared token (default `language-channel-local-to
 ## Configuration surfaces
 
 - Android SharedPreferences `voicekey` (see README table).
-- Plugin config in each `cordis.patch.yml`: `httpPort`, `token`; `dsh-voice-target` also `inboxDir` (defaults to `~/.dsh/voice/inbox`), `mode` (`queue`), optional `sessionId`.
+- Plugin config in each `cordis.patch.yml`: `httpPort` and an optional `token` (prefer the local token file); `dsh-voice-target` also `inboxDir` (defaults to `~/.dsh/voice/inbox`), `mode` (`queue`), optional `sessionId`.
 - `dsh-voice-tts2` reads `DEEPSEEK_API_KEY` from the environment or `~/.dsh/.credentials.yaml`, sends `POST /v1/tools/tts {text, voice_id, format:"wav"}` and bills per character.

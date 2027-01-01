@@ -60,7 +60,7 @@ No keystore is included; create your own.
 ## Plugin setup (DeepSeek Harness)
 
 1. Install the four folders under `dsh-plugins/` as local bundles in your DSH profile (the original setup linked them into the profile as `link:` packages and added them to `dsh.profile.bundles`).
-2. Keep the token and ports consistent: `android/VoiceKeyService.java` (`TOKEN`, ports 38472 / 38473 / 38476 / 38478) must match each plugin's `cordis.patch.yml` / `index.js`.
+2. Provide the local channel token (see **Local channel token / security** below): DSH reads `~/.dsh/voice/channel-token` (or `LANGUAGE_CHANNEL_TOKEN`); the Android build embeds `assets/channel-token`. Use `tools/rotate-local-token.sh` to generate a matching pair.
 3. Provide the DeepSeek API key through `DEEPSEEK_API_KEY` or `~/.dsh/.credentials.yaml` (only needed for DeepSeek TTS).
 4. Install the APK, enable the accessibility service “Language Channel”, grant microphone and notification permissions, turn on the app's master switch, then turn on the sidebar “音量键” toggle in the DSH Web UI.
 
@@ -78,6 +78,19 @@ SharedPreferences file `voicekey`:
 | `vib_strength` | 0–100 vibration amplitude |
 | `work_done_notify` | post the “session finished” notification (used by band apps such as Mi Fitness) |
 | `ui_theme` | `system` / `light` / `dark` |
+
+## Local channel token (security)
+
+The local API token is a secret shared between the VoiceKey app and the four DSH plugins. It is **not** stored in this repository:
+
+- DSH plugins read it at runtime from `~/.dsh/voice/channel-token` (or `LANGUAGE_CHANNEL_TOKEN`; a non-empty `token` in `cordis.patch.yml` still takes precedence).
+- The Android app reads the `channel-token` asset baked into its APK.
+
+Generate a matching pair (DSH token file + `android/assets/channel-token`) with:
+
+    tools/rotate-local-token.sh
+
+Then rebuild and install the APK and restart the DSH engine. Every local HTTP endpoint binds `127.0.0.1`, but any app on the same device with network permission can still reach loopback ports, so keep this token private and rotate it if it was ever published. Removing a token from the current tree does not remove it from git history. The sidebar UI never sees the token: it calls authenticated same-origin routes under `/api/voice-target/`.
 
 ## Privacy
 

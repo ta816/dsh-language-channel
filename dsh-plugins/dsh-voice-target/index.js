@@ -23,9 +23,8 @@ export function apply(ctx, config = {}) {
     ? config.sessionId
     : '';
   const httpPort = Number.isFinite(config.httpPort) ? config.httpPort : 38472;
-  const token = typeof config.token === 'string' && config.token !== ''
-    ? config.token
-    : 'language-channel-local-token';
+  const token = resolveChannelToken(config);
+  if (httpPort > 0 && token === '') console.error('dsh-voice-target: no channel token configured; HTTP API disabled');
   const voiceDir = path.dirname(inboxDir);
   const armedFile = path.join(voiceDir, 'armed');
   const logFile = path.join(voiceDir, 'voice-key.log');
@@ -114,7 +113,7 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => () => clearInterval(timer), 'dsh-voice-hub: inbox poll');
   void scan();
 
-  if (httpPort > 0) {
+  if (httpPort > 0 && token !== '') {
     const server = http.createServer((req, res) => {
       const cors = {
         'Access-Control-Allow-Origin': '*',
@@ -190,4 +189,97 @@ export function apply(ctx, config = {}) {
     server.listen(httpPort, '127.0.0.1', () => log('info', 'http listening on 127.0.0.1:' + httpPort));
     ctx.effect(() => () => { try { server.close(); } catch { /* 已关 */ } }, 'dsh-voice-hub: http');
   }
+
+    // Sidebar UI runs on the DSH Web origin (4145) and always has the DSH
+    // connection's own authentication. It must not need the local channel
+    // token, so these three same-origin routes proxy the harmless UI actions
+    // directly. The token-protected 127.0.0.1:38472 endpoints remain for the
+    // VoiceKey app (and /voice text delivery still requires the token).
+    const authorizeUi = (req, res, peer) => {
+      let rejection = 401;
+      try {
+        if (peer !== undefined) {
+          if (peer?.principal?.kind === 'owner' && peer.signal?.aborted === false) return true;
+          rejection = 403;
+        } else {
+          const connection = ctx.get('connection');
+          if (typeof connection?.requestRejection === 'function') rejection = connection.requestRejection(req);
+        }
+      } catch { /* treat an unreadable connection as unauthenticated */ }
+      if (rejection === undefined) return true;
+      try {
+        if (rejection === 403) {
+          res.writeHead(403, { 'cache-control': 'no-store' });
+          res.end();
+        } else {
+          res.writeHead(401, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+          res.end('{"ok":false,"error":"unauthorized"}');
+        }
+      } catch { /* already closed */ }
+      return false;
+    };
+    const sendUi = (res, code, payload) => {
+      res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(JSON.stringify(payload));
+    };
+    const setViewingSession = (id) => {
+      const next = String(id || '').trim();
+      if (next !== '' && next !== viewingSessionId) {
+        viewingSessionId = next;
+        try { fs.mkdirSync(voiceDir, { recursive: true }); fs.writeFileSync(path.join(voiceDir, 'view-session'), next); } catch { /* 忽略 */ }
+        log('info', 'viewing session set to ' + next);
+      }
+    };
+    if (typeof ctx.webServer?.register === 'function') {
+      ctx.effect(() => ctx.webServer.register({
+        kind: 'exact',
+        name: 'voice-target-state',
+        path: '/api/voice-target/state',
+        handler: async (req, res, peer) => {
+          if (!authorizeUi(req, res, peer)) return;
+          if (req.method !== 'GET') { sendUi(res, 405, { ok: false, error: 'method-not-allowed' }); return; }
+          sendUi(res, 200, { ok: true, armed, session: viewingSessionId });
+        },
+      }));
+      ctx.effect(() => ctx.webServer.register({
+        kind: 'exact',
+        name: 'voice-target-arm',
+        path: '/api/voice-target/arm',
+        handler: async (req, res, peer) => {
+          if (!authorizeUi(req, res, peer)) return;
+          if (req.method !== 'POST') { sendUi(res, 405, { ok: false, error: 'method-not-allowed' }); return; }
+          const url = new URL(req.url || '/', 'http://127.0.0.1');
+          const raw = url.searchParams.get('value');
+          setArmed(raw === '1' || raw === 'true' || raw === 'on');
+          sendUi(res, 200, { ok: true, armed });
+        },
+      }));
+      ctx.effect(() => ctx.webServer.register({
+        kind: 'exact',
+        name: 'voice-target-session',
+        path: '/api/voice-target/session',
+        handler: async (req, res, peer) => {
+          if (!authorizeUi(req, res, peer)) return;
+          if (req.method !== 'POST') { sendUi(res, 405, { ok: false, error: 'method-not-allowed' }); return; }
+          const url = new URL(req.url || '/', 'http://127.0.0.1');
+          setViewingSession(url.searchParams.get('id') || '');
+          sendUi(res, 200, { ok: true, viewingSessionId });
+        },
+      }));
+    }
+}
+
+// The channel token is a local secret shared with the VoiceKey app. It must not
+// be committed: read it from config, env, or ~/.dsh/voice/channel-token (mode 600).
+function resolveChannelToken(config) {
+  const configured = typeof config?.token === 'string' ? config.token.trim() : '';
+  if (configured !== '' && configured !== 'CHANGE_ME_LANGUAGE_CHANNEL_TOKEN') return configured;
+  const fromEnv = typeof process.env.LANGUAGE_CHANNEL_TOKEN === 'string'
+    ? process.env.LANGUAGE_CHANNEL_TOKEN.trim() : '';
+  if (fromEnv !== '') return fromEnv;
+  try {
+    const value = fs.readFileSync(path.join(os.homedir(), '.dsh', 'voice', 'channel-token'), 'utf8').trim();
+    if (value !== '') return value;
+  } catch { /* no local token file */ }
+  return '';
 }

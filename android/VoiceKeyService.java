@@ -34,6 +34,9 @@ import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.util.Log;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import com.k2fsa.sherpa.onnx.FeatureConfig;
 import com.k2fsa.sherpa.onnx.HomophoneReplacerConfig;
 import com.k2fsa.sherpa.onnx.OfflineDolphinModelConfig;
@@ -108,12 +111,13 @@ public class VoiceKeyService extends Service {
   private static final String PREF_BILL_CHARS = "tts_bill_chars";
   private static final String VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION";
   private static final String BASE = "http://127.0.0.1:38472";
-  private static final String TOKEN = "language-channel-local-token";
-  private static final String STATE_URL = BASE + "/state?token=" + TOKEN;
-  private static final String VOICE_URL = BASE + "/voice?token=" + TOKEN;
-  private static final String REPLY_URL = "http://127.0.0.1:38473/reply?token=" + TOKEN;
-  private static final String CLOUD_TTS_URL = "http://127.0.0.1:38476/tts?token=" + TOKEN;
-  private static final String WORK_URL = "http://127.0.0.1:38478/work?token=" + TOKEN;
+  // 本地通道令牌不写进仓库：本地构建时放进 assets/channel-token（.gitignore 已排除）。
+  private static String TOKEN = "";
+  private static String STATE_URL = BASE + "/state";
+  private static String VOICE_URL = BASE + "/voice";
+  private static String REPLY_URL = "http://127.0.0.1:38473/reply";
+  private static String CLOUD_TTS_URL = "http://127.0.0.1:38476/tts";
+  private static String WORK_URL = "http://127.0.0.1:38478/work";
   private static final int TTS_MAX_CHARS = 600;
   private static final long DOUBLE_CLICK_MS = 500L;
   private static final int SAMPLE_RATE = 16000;
@@ -171,12 +175,34 @@ public class VoiceKeyService extends Service {
   private final Object cloudLock = new Object();
   private volatile String lastCloudError = "";
 
+  /** 从本地 assets/channel-token 读取通道令牌；缺失时保持空串（所有本地 API 会被拒绝）。 */
+  private void loadChannelToken() {
+    String value = "";
+    try (InputStream in = getAssets().open("channel-token")) {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buf = new byte[256];
+      int n;
+      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+      value = new String(out.toByteArray(), StandardCharsets.UTF_8).trim();
+    } catch (Exception e) {
+      Log.w(TAG, "channel-token asset missing or unreadable; local APIs will be refused", e);
+    }
+    TOKEN = value;
+    STATE_URL = BASE + "/state?token=" + TOKEN;
+    VOICE_URL = BASE + "/voice?token=" + TOKEN;
+    REPLY_URL = "http://127.0.0.1:38473/reply?token=" + TOKEN;
+    CLOUD_TTS_URL = "http://127.0.0.1:38476/tts?token=" + TOKEN;
+    WORK_URL = "http://127.0.0.1:38478/work?token=" + TOKEN;
+  }
+
   @Override
   public IBinder onBind(Intent intent) { return null; }
 
   @Override
+
   public void onCreate() {
     super.onCreate();
+    loadChannelToken();
     instance = this;
     NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
     nm.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "Language Channel", NotificationManager.IMPORTANCE_LOW));
@@ -672,7 +698,7 @@ public class VoiceKeyService extends Service {
   private void pollReplies() {
     HttpURLConnection conn = null;
     try {
-      conn = (HttpURLConnection) new URL(REPLY_URL + "&after=" + lastReplySeq).openConnection();
+      conn = (HttpURLConnection) new URL(REPLY_URL + "?after=" + lastReplySeq).openConnection();
       conn.setConnectTimeout(800);
       conn.setReadTimeout(1200);
       conn.setRequestMethod("GET");
@@ -1049,7 +1075,7 @@ public class VoiceKeyService extends Service {
     HttpURLConnection conn = null;
     File f = new File(getCacheDir(), "reply-tts-" + index + ".wav");
     try {
-      conn = (HttpURLConnection) new URL(CLOUD_TTS_URL + "&voice=" + voice).openConnection();
+      conn = (HttpURLConnection) new URL(CLOUD_TTS_URL + "?voice=" + voice).openConnection();
       conn.setConnectTimeout(3000);
       conn.setReadTimeout(90000);
       conn.setRequestMethod("POST");
@@ -1257,7 +1283,7 @@ public class VoiceKeyService extends Service {
             int sp2 = sp >= 0 ? req.indexOf(' ', sp + 1) : -1;
             if (sp >= 0 && sp2 > sp) path = req.substring(sp + 1, sp2);
             String body;
-            if (path.startsWith("/status") && path.contains("token=" + TOKEN)) {
+            if (path.startsWith("/status") && !TOKEN.isEmpty() && path.contains("token=" + TOKEN)) {
               body = "{\"ok\":true"
                   + ",\"armed\":" + armed
                   + ",\"ttsReady\":" + ttsReady

@@ -24,7 +24,8 @@
 下载：<https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models>。各模型遵循各自的许可证，MIT 只覆盖本仓库代码。
 
 ## 配置与隐私
-- App 配置存在 SharedPreferences `voicekey`（见 README.md 表格）；插件 token/端口分别在各 `cordis.patch.yml` 与 `VoiceKeyService.java`，默认 token 为 `language-channel-local-token`，部署时建议修改。
+- App 配置存在 SharedPreferences `voicekey`（见 README.md 表格）；插件端口在各 `cordis.patch.yml` / `index.js`。**本地通道令牌不写进仓库**：DSH 插件运行时读 `~/.dsh/voice/channel-token`（或环境变量 `LANGUAGE_CHANNEL_TOKEN`；`cordis.patch.yml` 里显式的 `token` 优先），Android 端读 APK 里打入的 `channel-token` 资产。
+- 用 `tools/rotate-local-token.sh` 一次生成两边匹配的新令牌，然后重新构建/安装 APK 并重启 DSH。所有本地接口只监听 `127.0.0.1`，但同机任何有网络权限的 App 仍能访问 loopback，令牌请勿外传；若曾被公开必须轮换。从当前树里删掉令牌不会抹去 git 历史。侧栏 UI 不接触令牌，走带 DSH 认证的同源 `/api/voice-target/*` 路由。
 - 默认全部离线：语音识别、通知、朗读逻辑都在本机；DeepSeek TTS 开启时只把回答文字发给 DeepSeek 官方 API。无遥测。
 
 ## 许可证

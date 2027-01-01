@@ -3,5 +3,5 @@
       name: '@local/dsh-voice-target'
       config:
         httpPort: 38472
-        token: language-channel-local-token
+        # token 不写进仓库：从 ~/.dsh/voice/channel-token 或 LANGUAGE_CHANNEL_TOKEN 读取（见 README）
         mode: queue
