@@ -170,6 +170,11 @@ public class VoiceKeyService extends Service {
   private volatile java.util.concurrent.CountDownLatch currentLatch;
   private volatile long stopEpoch = 0;
   private volatile boolean cloudBusy = false;
+  // 胶囊滚动字幕（朗读时窗口跟随语音进度）
+  private volatile String capsuleTicker = "";
+  private volatile long capsuleTickerGen = 0L;
+  private volatile long currentDurationMs = 0L;
+  private static final int CAPSULE_WINDOW = 7;
   // DeepSeek 在线 TTS（DSH 代理 38476 -> WAV）
   private final ArrayDeque<String> cloudQueue = new ArrayDeque<>();
   private final Object cloudLock = new Object();
@@ -507,7 +512,7 @@ public class VoiceKeyService extends Service {
           } else if (finishing) {
             capsule = "正在结束";
           } else if (showReply) {
-            capsule = firstChars(rt, 7);
+            capsule = (capsuleTicker == null || capsuleTicker.isEmpty()) ? firstChars(rt, 7) : capsuleTicker;
           } else if (showWaiting) {
             capsule = "思考中";
           } else if (showCompleted) {
@@ -698,7 +703,7 @@ public class VoiceKeyService extends Service {
   private void pollReplies() {
     HttpURLConnection conn = null;
     try {
-      conn = (HttpURLConnection) new URL(REPLY_URL + "?after=" + lastReplySeq).openConnection();
+      conn = (HttpURLConnection) new URL(REPLY_URL + "&after=" + lastReplySeq).openConnection();
       conn.setConnectTimeout(800);
       conn.setReadTimeout(1200);
       conn.setRequestMethod("GET");
@@ -990,10 +995,29 @@ public class VoiceKeyService extends Service {
             final int i = idx[0]++;
             futures.add(fetcher.submit(() -> downloadCloud(p, epoch, voice, i)));
           }
+          int totalChars = 0;
+          for (String pp : pieces) totalChars += pp.length();
+          int consumedChars = 0;
           boolean failed = false;
           for (int i = 0; i < pieces.size(); i++) {
             if (!polling || epoch != stopEpoch) { failed = true; break; }
+            // 朗读自动翻页：按已播字符比例切换超级岛当前页（可在 App 里关闭）
+            if (getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("auto_scroll_pages", true)) {
+              try {
+                String rtNow = replyText == null ? "" : replyText.trim();
+                java.util.List<String> pg = rtNow.isEmpty()
+                    ? java.util.Collections.emptyList() : splitPages(rtNow, REPLY_PAGE_CHARS);
+                if (pg.size() > 1 && totalChars > 0) {
+                  int pageNow = (int) Math.min(pg.size() - 1L, (long) consumedChars * pg.size() / totalChars);
+                  if (pageNow != replyPage) {
+                    replyPage = pageNow;
+                    updateNotification("");
+                  }
+                }
+              } catch (Throwable ignored) {}
+            }
             File f = null;
+            consumedChars += pieces.get(i).length();
             try {
               f = futures.get(i).get();
             } catch (Throwable e) {
@@ -1005,7 +1029,7 @@ public class VoiceKeyService extends Service {
             }
             if (f == null) { failed = true; break; }
             acquireTtsWake(pieces.get(i).length());
-            playWavFile(f);
+            playWavFile(f, pieces.get(i));
             try { f.delete(); } catch (Throwable ignored) {}
             played++;
             if (epoch != stopEpoch) { failed = true; break; }
@@ -1019,10 +1043,13 @@ public class VoiceKeyService extends Service {
           if (played == 0 && epoch == stopEpoch) speakSystem(text);
         } finally {
           fetcher.shutdownNow();
+          capsuleTickerGen++;
+          capsuleTicker = "";
           for (int k = 0; k < idx[0]; k++) {
             try { new File(getCacheDir(), "reply-tts-" + k + ".wav").delete(); } catch (Throwable ignored) {}
           }
           cloudBusy = false;
+          if (replyVisible && !dictating && !finishing) updateNotification("");
         }
       }
     }, "voicekey-cloudtts");
@@ -1075,7 +1102,7 @@ public class VoiceKeyService extends Service {
     HttpURLConnection conn = null;
     File f = new File(getCacheDir(), "reply-tts-" + index + ".wav");
     try {
-      conn = (HttpURLConnection) new URL(CLOUD_TTS_URL + "?voice=" + voice).openConnection();
+      conn = (HttpURLConnection) new URL(CLOUD_TTS_URL + "&voice=" + voice).openConnection();
       conn.setConnectTimeout(3000);
       conn.setReadTimeout(90000);
       conn.setRequestMethod("POST");
@@ -1116,7 +1143,41 @@ public class VoiceKeyService extends Service {
     }
   }
 
-  private void playWavFile(File f) throws Exception {
+  /** 朗读胶囊滚动字幕：按当前句的播放进度取 7 字窗口，从右往左滑。 */
+  private void startCapsuleTicker(final String text) {
+    final long gen = ++capsuleTickerGen;
+    final String t = text == null ? "" : text.replaceAll("\\s+", "");
+    if (t.isEmpty()) return;
+    final long start = SystemClock.elapsedRealtime();
+    Runnable r = new Runnable() {
+      @Override public void run() {
+        if (gen != capsuleTickerGen || !polling) return;
+        MediaPlayer mp = currentPlayer;
+        if (mp == null) return;
+        long pos;
+        try { pos = mp.getCurrentPosition(); } catch (Throwable e) { pos = SystemClock.elapsedRealtime() - start; }
+        long dur = currentDurationMs > 0 ? currentDurationMs : Math.max(600L, (long) t.length() * 220L);
+        double progress = Math.min(1.0, Math.max(0.0, (double) pos / (double) dur));
+        String win;
+        if (t.length() <= CAPSULE_WINDOW) {
+          win = t;
+        } else {
+          // 当前朗读字固定在左端（窗口起点 = 当前字下标），后面的字向右依次露出
+          int cur = Math.min(t.length() - 1, Math.max(0, (int) Math.floor(progress * t.length())));
+          int start = Math.min(cur, t.length() - CAPSULE_WINDOW);
+          win = t.substring(start, start + CAPSULE_WINDOW);
+        }
+        if (!win.equals(capsuleTicker)) {
+          capsuleTicker = win;
+          updateNotification("");
+        }
+        if (progress < 1.0 && gen == capsuleTickerGen) main.postDelayed(this, 200L);
+      }
+    };
+    main.postDelayed(r, 150L);
+  }
+
+  private void playWavFile(File f, final String captionText) throws Exception {
     final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
     currentLatch = latch;
     main.post(() -> {
@@ -1148,7 +1209,11 @@ public class VoiceKeyService extends Service {
           speed = Math.round(speed * 10f) / 10f;
           mp.setPlaybackParams(new android.media.PlaybackParams().setSpeed(speed).setPitch(1.0f));
         } catch (Throwable ignored) {}
+        currentDurationMs = mp.getDuration();
         mp.start();
+        if (getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("auto_scroll_pages", true)) {
+          startCapsuleTicker(captionText);
+        }
       } catch (Throwable t) {
         if (currentPlayer == mp) currentPlayer = null;
         try { if (mp != null) mp.release(); } catch (Throwable ignored) {}

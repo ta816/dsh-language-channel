@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="bg_light">#F3F6FB</color>
+  <color name="card_light">#FFFFFF</color>
+  <color name="stroke_light">#E2E8F2</color>
+  <color name="text_light">#0B1220</color>
+  <color name="dim_light">#5B6779</color>
+  <color name="accent_light">#1E3FB5</color>
+
+  <color name="bg_dark">#04060A</color>
+  <color name="card_dark">#0B0F16</color>
+  <color name="stroke_dark">#1A2230</color>
+  <color name="text_dark">#E8EEF8</color>
+  <color name="dim_dark">#8A97AB</color>
+  <color name="accent_dark">#3357D6</color>
+</resources>

@@ -8,6 +8,10 @@ android/build/
 *.keystore
 # Speech models (not included; see README)
 *.onnx
+*.so
+*.tflite
+*.jar
+*.aar
 android/assets/
 # Logs / local state / dependencies
 *.log
